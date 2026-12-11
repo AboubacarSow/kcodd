@@ -1025,6 +1025,107 @@ body {
     padding: .9rem;
 }
 
+/* ── SQL / LaTeX tabs ── */
+
+.result-tabs {
+    display: flex;
+    gap: .25rem;
+
+    padding: .4rem .9rem 0;
+
+    border-bottom: 1px solid var(--border);
+}
+
+.result-tab {
+    padding: .3rem .7rem;
+
+    border: 1px solid transparent;
+    border-bottom: none;
+
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+
+    background: transparent;
+
+    color: var(--text-3);
+
+    font-family: var(--font-mono);
+    font-size: .7rem;
+    letter-spacing: .02em;
+
+    cursor: pointer;
+
+    transition: color .15s ease, background .15s ease;
+}
+
+.result-tab:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-2);
+}
+
+.result-tab.active {
+    color: var(--text);
+    background: var(--surface-2);
+    border-color: var(--border);
+    margin-bottom: -1px;
+}
+
+.result-tab:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+/* ── LaTeX pane ── */
+
+.result-latex {
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+}
+
+.latex-render {
+    overflow-x: auto;
+    overflow-y: hidden;
+
+    padding: .4rem 0;
+
+    color: var(--text);
+
+    font-size: 1rem;
+    text-align: center;
+}
+
+.latex-render .katex-display {
+    margin: .2rem 0;
+}
+
+.latex-source {
+    margin: 0;
+    padding: .6rem .7rem;
+
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+
+    background: var(--surface-2);
+
+    color: var(--text-2);
+
+    font-family: var(--font-mono);
+    font-size: .72rem;
+    line-height: 1.6;
+
+    white-space: pre-wrap;
+    word-break: break-word;
+
+    user-select: all;
+}
+
+.latex-raw {
+    font-family: var(--font-mono);
+    font-size: .8rem;
+    text-align: left;
+    white-space: pre-wrap;
+}
+
 .result-sql {
     white-space: pre-wrap;
     word-break: break-word;

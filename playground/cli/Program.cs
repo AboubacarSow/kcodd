@@ -1,4 +1,4 @@
-﻿using TranspilerLayer.Services;
+using TranspilerLayer.Services;
 
 namespace cli;
 
@@ -67,8 +67,19 @@ class Program
 
             try
             {
-                string sql = service.Transpile(input);
-                PrintSuccess(input, sql);
+                var result = service.Run(input);
+                if (result.IsError)
+                {
+                    PrintError(result.Error!);
+                    if (result.LaTeX is not null)
+                        PrintLaTeX(result.LaTeX);
+                }
+                else
+                {
+                    PrintSuccess(input, result.Sql!);
+                    if (result.LaTeX is not null)
+                        PrintLaTeX(result.LaTeX);
+                }
             }
             catch (Exception ex)
             {
@@ -112,7 +123,7 @@ class Program
         int pad = (W - 5) / 2;
         Write(new string(' ', pad), Dim);
         Write("KCodd", Bright);
-        WriteLine(" v1.0.0", Version);
+        WriteLine(" v1.0.2", Version);
         Console.WriteLine();
 
         // Tagline
@@ -146,6 +157,9 @@ class Program
             ("clear / cls", "clear the screen"),
             ("exit  / :q",  "quit"),
         ]);
+        Console.WriteLine();
+        Write("    ", Dim);
+        WriteLine("every expression is also rendered as LaTeX", Dim);
         Console.WriteLine();
         PrintPanel("examples", [
             ("σ [age > 18] (Student)",                            "selection"),
@@ -210,6 +224,29 @@ class Program
             {
                 Write("       ", Dim);
                 WriteSql(lines[i], Sql);
+            }
+        }
+
+        Console.WriteLine();
+        Write("  " + new string('─', w), Dim);
+        Console.WriteLine();
+    }
+
+    // ── LaTeX output ───────────────────────────────────────────────────────────
+    static void PrintLaTeX(string latex)
+    {
+        int w = W - 4;
+
+        Write("  latex  ", Dim);
+        var lines = WrapText(latex, w - 9);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (i == 0)
+                WriteLine(lines[i], Muted);
+            else
+            {
+                Write("         ", Dim);
+                WriteLine(lines[i], Muted);
             }
         }
 

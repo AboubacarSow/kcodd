@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\src\sqlgenerator\sqlgenerator.csproj" />
     <ProjectReference Include="..\src\transpiler\transpiler.csproj" />
+    <ProjectReference Include="..\src\latex\latex.csproj" />
   </ItemGroup>
 
   <ItemGroup>

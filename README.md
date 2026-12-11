@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.1-blue" alt="Version"/>
+  <img src="https://img.shields.io/badge/version-1.0.2-blue" alt="Version"/>
   <img src="https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet" alt=".NET 9"/>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License"/>
   <a href="https://kcodd.onrender.com">
@@ -85,6 +85,7 @@ The project explores:
 - Relational Algebra → SQL transpilation
 - Compiler-style architecture (Lexer → Parser → AST → Transformer → SQL)
 - Introduced Transformer layer for query processing
+- LaTeX rendering of every expression (KaTeX in the playground)
 - Interactive Blazor playground
 - Fixed nested expression parsing and evaluation issues
 - CLI playground
@@ -123,7 +124,7 @@ The project explores:
 
 ## Current Status
 
-> Current version: `v1.0.1`
+> Current version: `v1.0.2`
 
 > **In Active Development** 
 
@@ -354,6 +355,7 @@ kcodd/
 │   ├── parser/          # Syntax parsing
 │   ├── transformer/     # AST transformation / optimization layer
 │   ├── sqlgenerator/    # SQL code generation
+│   ├── latex/           # LaTeX rendering of the AST
 │   ├── transpiler/      # Main transpilation service
 │   └── grammar/         # Formal grammar definitions
 │
@@ -385,6 +387,10 @@ flowchart TD
     F --> G[SQL Generator]
 
     G --> H[Generated SQL Query]
+
+    E --> I[LaTeX Generator]
+
+    I --> J[LaTeX Expression]
 ```
 
 ---
@@ -412,6 +418,68 @@ flowchart LR
 
     I --> J[SQL Output]
 ```
+
+---
+
+# LaTeX Rendering
+
+Every expression is also rendered as LaTeX — the form used in textbooks, papers and lecture
+notes. The renderer walks the AST directly, so it works on what the parser understood, and the
+same output feeds KaTeX in the web playground.
+
+```text
+π [name, gpa] (σ [age > 18] (Student))
+```
+
+```latex
+\mathrm{\pi}_{\mathit{name},\;\mathit{gpa}}\bigl(\mathrm{\sigma}_{\mathit{age} > \texttt{'18'}}\bigl(\mathit{Student}\bigr)\bigr)
+```
+
+| Operator | LaTeX |
+|---|---|
+| Selection σ | `\sigma` with the condition as a subscript |
+| Projection π | `\pi` with the attribute list as a subscript |
+| Rename ρ | `\rho` with the alias as a subscript |
+| Natural join ⋈ | `\bowtie` |
+| Theta join ⋈θ | `\bowtie` with the condition as a subscript |
+| Left / Right / Full outer join ⟕ ⟖ ⟗ | `\ltimes` / `\rtimes` / `\bowtie\!\bowtie` |
+| Cartesian product × | `\times` |
+| Division ÷ | `\div` |
+| Union ∪ / Intersection ∩ / Difference − | `\cup` / `\cap` / `\setminus` |
+| ∧ / ∨ / ¬ / ≠ / ≥ / ≤ | `\land` / `\lor` / `\lnot` / `\neq` / `\geq` / `\leq` |
+
+### Usage
+
+```csharp
+using LaTeXLayer;
+using LaTeXLayer.Models;
+
+var generator = new LaTeXGenerator();               // bare expression
+var latex     = generator.GenerateLaTeX(ast);
+
+// A full document, ready for pdflatex / xelatex
+var document = new LaTeXGenerator(new LaTeXOptions
+{
+    Format = LaTeXOutputFormat.Standalone,
+    TrailingPeriod = true
+}).GenerateLaTeX(ast);
+```
+
+Through the transpiler, SQL and LaTeX come back together:
+
+```csharp
+var result = new TranspilerService().Run("σ [age > 18] (Student)");
+
+result.Sql;    // SELECT * FROM Student WHERE (age > 18)
+result.LaTeX;  // \mathrm{\sigma}_{\mathit{age} > \texttt{'18'}}\bigl(\mathit{Student}\bigr)
+```
+
+Formats: `Expression` (what KaTeX / MathJax expect), `Display` (`\[ … \]`) and `Standalone`
+(compilable document). Identifiers are set in `\mathit`, string literals in `\texttt`, and
+characters such as `_` are escaped, so column names like `student_id` render correctly.
+
+In the web playground every result has a **SQL / LaTeX** tab pair; the LaTeX tab renders through
+KaTeX and shows the raw LaTeX underneath for copying.
 
 ---
 
@@ -456,7 +524,6 @@ See [`src/grammar/grammar.ebnf`](src/grammar/grammar.ebnf) for the complete form
 
 ## Planned Features
 
-- Outer Joins: Left (⟕), Right (⟖), Full (⟗)
 - Duplicate Elimination (δ)
 - Aggregation & Grouping (γ)
 - Sorting (τ)
@@ -464,7 +531,6 @@ See [`src/grammar/grammar.ebnf`](src/grammar/grammar.ebnf) for the complete form
 - Semantic/schema validation
 - Optimized AST
 - AST visualization
-- LaTeX rendering
 ---
 
 ## Design Principles

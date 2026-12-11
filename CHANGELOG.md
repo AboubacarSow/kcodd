@@ -10,11 +10,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Planned
-- Outer joins
-- LaTeX rendering
+- Duplicate elimination (δ)
+- Aggregation & grouping (γ)
 - AST visualization and its optimization
-- Explicite error message
-- Tests for each layer(Lexer, Parser, SqlGenerator)
+- Explicit error messages
+- Tests for each layer (Lexer, Parser, SqlGenerator)
+
+---
+## [1.0.2] - 2026-10-16
+
+### Added
+
+* LaTeX rendering layer (`src/latex`, namespace `LaTeXLayer`): renders any parsed AST as LaTeX
+  (`LaTeXGenerator`, `LaTeXOptions`, `LaTeXOutputFormat`)
+* Textbook operator mapping: ⋈ `\bowtie`, ⋈θ with its condition as a subscript, ⟕ `\ltimes`,
+  ⟖ `\rtimes`, ⟗ `\bowtie\!\bowtie`, × `\times`, ÷ `\div`, ∪ `\cup`, ∩ `\cap`,
+  − `\setminus`, σ `\sigma`, π `\pi`, ρ `\rho`, ∧ `\land`, ∨ `\lor`, ¬ `\lnot`, ≠ `\neq`, ≥ `\geq`, ≤ `\leq`
+* Three output formats: bare expression (KaTeX / MathJax), `\[ … \]` display, and a standalone
+  compilable LaTeX document
+* `TranspilerService.Run(input)` returning SQL, LaTeX and the AST together
+  (`TranspilationResult`), plus `RenderLaTeX(ast)` and `RenderLaTeX(string)`
+* Blazor playground: SQL / LaTeX tabs on every result, KaTeX rendering, raw LaTeX source and
+  a copy button for whichever tab is active
+* CLI playground: every transpilation now prints its LaTeX form as well
+* 18 LaTeX tests covering each operator, literals, escaping, output formats and service integration
+
+### Fixed
+
+* Theta-join conditions containing `∧` no longer collapse into an OR during parsing
+
+### Improved
+
+* `TranspilerService` is a thin, reusable facade: parse, normalize, generate SQL and render LaTeX
+  are each available on their own
 
 ---
 ## [1.0.1] - 2026-06-10
@@ -23,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 * Cartesian product (×) operator
 * Division (÷) operator
+* Outer joins: left (⟕), right (⟖), full (⟗)
 * Transformer layer for query processing and transformation
 
 ### Fixed
@@ -48,4 +77,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Query history support
 - Dark/light theme support
 - Unit and end-to-end tests
-

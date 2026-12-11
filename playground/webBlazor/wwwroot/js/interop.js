@@ -19,7 +19,7 @@ window.initialiseButton = ()=>{
         const hasScrolled = outputArea.scrollTop > 120;
         const hasScroollableContent = outputArea.scrollHeight > outputArea.clientHeight;
 
-        if(hasScrollableContent && hasScrolled){
+        if(hasScroollableContent && hasScrolled){
             scrollTopBtn.classList.add('visible');
         } else {
             scrollTopBtn.classList.remove('visible');
@@ -31,13 +31,56 @@ window.initialiseButton = ()=>{
     toggleBtn();
 }
 
+// ── LaTeX rendering (KaTeX) ──────────────────────────────────────────────────
+window.renderLatex = (elementId, latex, displayMode) => {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+
+    if (!window.katex) {
+        // KaTeX has not loaded (offline or CDN blocked): keep the source visible.
+        el.textContent = latex;
+        el.classList.add('latex-raw');
+        return;
+    }
+
+    try {
+        window.katex.render(latex, el, {
+            displayMode: displayMode === true,
+            throwOnError: false,
+            strict: false,
+            trust: false
+        });
+        el.classList.remove('latex-raw');
+    } catch (e) {
+        el.textContent = latex;
+        el.classList.add('latex-raw');
+    }
+};
+
+window.copyText = async (text) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        // Clipboard API needs a secure context; fall back to a hidden textarea.
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    }
+};
+
 window.getTheme = () => {
     return localStorage.getItem('ra-theme') ?? 'light';
 };
 
 
 window.storeResult= (key, value) => {
-    var existing = localStorage.getItem(key);
     localStorage.setItem(key, value);
 };
 window.getResults = (key) => {
