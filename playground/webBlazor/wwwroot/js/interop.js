@@ -57,6 +57,37 @@ window.renderLatex = (elementId, latex, displayMode) => {
     }
 };
 
+// ── Input preview ────────────────────────────────────────────────────────────
+// The playground accepts two syntaxes: the grammar (σ [age > 18] (Student)) and
+// LaTeX (\mathrm{\sigma}_{...}). Detection mirrors LaTeXToRaConverter.LooksLikeLaTeX
+// so the badge and the engine agree on what the user typed.
+window.detectInputSyntax = (text) => {
+    const value = (text ?? '').trim();
+    if (!value) return 'empty';
+
+    return (value.includes('\\') || value.includes('_{') || value.includes('^{'))
+        ? 'latex'
+        : 'grammar';
+};
+
+// Renders the input as typed: LaTeX goes through KaTeX, the grammar is shown
+// verbatim. Returns the detected syntax so the caller can label it.
+window.renderInputPreview = (elementId, text) => {
+    const syntax = window.detectInputSyntax(text);
+    const el = document.getElementById(elementId);
+    if (!el) return syntax;
+
+    el.classList.toggle('latex-grammar', syntax === 'grammar');
+
+    if (syntax !== 'latex') {
+        el.textContent = (text ?? '').trim();
+        return syntax;
+    }
+
+    window.renderLatex(elementId, (text ?? '').trim(), true);
+    return syntax;
+};
+
 window.copyText = async (text) => {
     try {
         await navigator.clipboard.writeText(text);

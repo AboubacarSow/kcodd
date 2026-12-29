@@ -1,4 +1,4 @@
-version=2.4
+version=2.6
 
 # This file caches language service data to improve the performance of C# Dev Kit.
 # It is not intended for manual editing. It can safely be deleted and will be
@@ -25,6 +25,8 @@ Optimize=false
 OutputType=Exe
 ProjectAssetsFile=<PATH>obj/project.assets.json
 RootNamespace=webBlazor
+RunCommand=path:bin%2FDebug%2Fnet9.0%2FwebBlazor.exe
+RunWorkingDirectory=path:.
 TargetFramework=net9.0
 TargetFrameworkIdentifier=.NETCoreApp
 TargetFrameworkVersion=v9.0
@@ -91,6 +93,7 @@ Microsoft.NETCore.App.Ref/System.Text.RegularExpressions.Generator.dll
 [metadataReferences]
 ../../src/
  core/obj/Debug/net9.0/ref/core.dll
+ latex/obj/Debug/net9.0/ref/latex.dll
  lexer/obj/Debug/net9.0/ref/lexer.dll
  parser/obj/Debug/net9.0/ref/parser.dll
  sqlgenerator/obj/Debug/net9.0/ref/sqlgenerator.dll
@@ -128,6 +131,7 @@ Components/
 [projectReferences]
 ../../src/
  core/core.csproj
+ latex/latex.csproj
  lexer/lexer.csproj
  parser/parser.csproj
  sqlgenerator/sqlgenerator.csproj

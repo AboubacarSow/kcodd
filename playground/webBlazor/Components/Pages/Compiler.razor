@@ -45,7 +45,7 @@
         </div>
     </nav>
 
-    <!-- ── Fixed editor zone ── -->
+  
     <div class="editor-fixed">
 
         <!-- Toolbar -->
@@ -138,7 +138,10 @@
 
         <!-- Input area -->
         <div class="input-area">
-            <label for="raInput" class="input-label">expression</label>
+            <div class="input-head">
+                <label for="raInput" class="input-label">expression</label>
+                <span class="input-syntax @_inputSyntax">@(_inputSyntax == "latex" ? "LaTeX" : "grammar")</span>
+            </div>
             <textarea id="raInput"
                       class="ra-input"
                       placeholder="σ [age > 18 ∧ gpa >= 3] (Student)"
@@ -163,6 +166,10 @@
                 </button>
                 <button class="btn-ghost" @onclick="async () => await Clear()">Clear</button>
                 <span class="input-hint">Ctrl + Enter to run</span>
+            </div>
+            <div class="input-preview @(string.IsNullOrWhiteSpace(_input) ? "is-empty" : "")">
+                <span class="input-label">preview</span>
+                <div class="latex-render latex-preview" id="@LatexPreviewId"></div>
             </div>
         </div>
     </div>
@@ -306,6 +313,10 @@
     List<string> _history = [];
     readonly HashSet<string> _renderedLatex = [];
 
+    const string LatexPreviewId = "latexPreview";
+    string? _previewedInput;
+    string  _inputSyntax = "grammar";
+
     static readonly HashSet<string> _keywords = Tools.SetOfKeywords;
 
 
@@ -313,12 +324,10 @@
         => sql.Split(' ', StringSplitOptions.RemoveEmptyEntries)
               .Select(w => new SqlToken(w.TrimEnd(';'), _keywords.Contains(w.TrimEnd(';', ','))));
 
-    // ── Data ──────────────────────────────────────────────────────────────────
     readonly OpGroup[]  _opGroups = Tools.OpGroups;
     readonly string[]   _cmp      = ["=", "≠", "<", ">", "≤", "≥"];
     readonly Snippet[]  _snippets  = Tools.Snippets;
 
-    // ── Lifecycle ──────────────────────────────────────────────────────────────
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var saved = await JS.InvokeAsync<string>("getTheme");
@@ -331,6 +340,36 @@
 
         // Results render their LaTeX through KaTeX once the DOM for them exists.
         await RenderPendingLatex();
+
+        // The input preview follows the textarea as it is typed.
+        await RenderInputLatex();
+    }
+
+    /// <summary>
+    /// Renders the current input into the preview element through the
+    /// <c>renderInputPreview</c> JS interop. The preview is frontend-only: the input
+    /// is shown as typed, so the engine is not involved. Runs after every render,
+    /// but only calls into JS when the input actually changed since the last preview.
+    /// </summary>
+    async Task RenderInputLatex()
+    {
+        if (string.IsNullOrWhiteSpace(_input))
+        {
+            _previewedInput = null;
+            return;
+        }
+
+        if (_input == _previewedInput)
+            return;
+
+        _previewedInput = _input;
+
+        var syntax = await JS.InvokeAsync<string>("renderInputPreview", LatexPreviewId, _input);
+        if (syntax != _inputSyntax)
+        {
+            _inputSyntax = syntax;
+            StateHasChanged();
+        }
     }
 
     async Task RenderPendingLatex()
@@ -358,7 +397,7 @@
         _ = SaveResults();
     }
 
-    // ── Persistence ────────────────────────────────────────────────────────────
+   
     async Task LoadResults()
     {
         var json = await JS.InvokeAsync<string>("getResults", "query_results");
@@ -376,14 +415,12 @@
     async Task ClearResults()
         => await JS.InvokeVoidAsync("clearResults", "query_results");
 
-    // ── Theme ──────────────────────────────────────────────────────────────────
     async Task ToggleTheme()
     {
         _isDark = !_isDark;
         await JS.InvokeVoidAsync("setTheme", _isDark ? "dark" : "light");
     }
 
-    // ── Dropdown logic ─────────────────────────────────────────────────────────
     void ToggleGroup(int i)
     {
         _openSnippets = false;
@@ -417,6 +454,8 @@
         _input = ""; _inputKey++;
         _results.Clear();
         _renderedLatex.Clear();
+        _previewedInput = null;
+        _inputSyntax = "grammar";
         await ClearResults();
     }
 

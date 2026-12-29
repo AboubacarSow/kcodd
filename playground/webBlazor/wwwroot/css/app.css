@@ -858,6 +858,71 @@ body {
     color: var(--text-3);
 }
 
+.input-preview {
+    margin-top: .7rem;
+
+    padding: .6rem .9rem .7rem;
+
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+
+    background: var(--surface-2);
+}
+
+.input-preview.is-empty {
+    display: none;
+}
+
+.input-preview .input-label {
+    margin-bottom: .3rem;
+}
+
+.input-head {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+
+    margin-bottom: .45rem;
+}
+
+.input-head .input-label {
+    margin-bottom: 0;
+}
+
+.input-syntax {
+    padding: .1rem .4rem;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+
+    font-size: .6rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+
+    color: var(--text-3);
+}
+
+.input-syntax.latex {
+    border-color: var(--border-focus);
+
+    color: var(--text);
+}
+
+.input-preview .latex-render {
+    padding: 0;
+
+    font-size: .95rem;
+}
+
+.latex-grammar {
+    font-family: var(--font-mono);
+    font-size: .85rem;
+
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 /* ─────────────────────────────────────────────────────────────
    OUTPUT AREA
 ───────────────────────────────────────────────────────────── */
