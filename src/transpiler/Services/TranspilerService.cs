@@ -28,7 +28,7 @@ public class TranspilerService : ITranspilerService
     }
 
     /// <summary>Converts LaTeX to the grammar; returns the input unchanged when it is already in the grammar.</summary>
-    public string ToExpression(string input, out bool wasLaTeX)
+    public static string ToExpression(string input, out bool wasLaTeX)
     {
         var text = (input ?? "").Trim();
         wasLaTeX = false;
@@ -51,7 +51,7 @@ public class TranspilerService : ITranspilerService
         var raw = (input ?? "").Trim();
 
         string ra;
-        bool wasLaTeX = false;
+        bool wasLaTeX;
         try
         {
             ra = ToExpression(raw, out wasLaTeX);
@@ -127,19 +127,6 @@ public class TranspilerService : ITranspilerService
     public string RenderLaTeX(ExpressionNode ast)
     {
         return _latex.GenerateLaTeX(Normalize(ast));
-    }
-
-    /// <summary>Renders an expression string as LaTeX, or null if it cannot be parsed.</summary>
-    public string? RenderLaTeX(string input)
-    {
-        try
-        {
-            return RenderLaTeX(Parse(ToExpression(input)));
-        }
-        catch
-        {
-            return RenderRawInput(input);
-        }
     }
 
     private static ExpressionNode Normalize(ExpressionNode ast)

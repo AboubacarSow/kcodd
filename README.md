@@ -86,6 +86,7 @@ The project explores:
 - Compiler-style architecture (Lexer → Parser → AST → Transformer → SQL)
 - Introduced Transformer layer for query processing
 - LaTeX rendering of every expression (KaTeX in the playground)
+- Real-time LaTeX preview of the input while typing
 - Interactive Blazor playground
 - Fixed nested expression parsing and evaluation issues
 - CLI playground
@@ -480,6 +481,12 @@ characters such as `_` are escaped, so column names like `student_id` render cor
 
 In the web playground every result has a **SQL / LaTeX** tab pair; the LaTeX tab renders through
 KaTeX and shows the raw LaTeX underneath for copying.
+
+The input box has a live preview: the input is labelled **grammar** or **LaTeX** next to the
+`expression` label, and a **preview** panel under the editor shows the input as typed. LaTeX input
+is typeset through KaTeX as you type it; grammar input is shown verbatim in monospace. Detection
+mirrors `LaTeXToRaConverter.LooksLikeLaTeX`, and the preview is frontend-only — it never calls the
+engine, so nothing is re-rendered and no parse is attempted until you run the expression.
 
 ---
 

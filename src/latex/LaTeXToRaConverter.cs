@@ -1,5 +1,5 @@
+using System.Text;
 using Core.Nodes;
-using LaTeXLayer.Models;
 
 namespace LaTeXLayer;
 
@@ -13,24 +13,28 @@ namespace LaTeXLayer;
 ///   <item><see cref="LaTeXExpressionParser"/> reads that grammar directly, so the input can be
 ///         checked and rendered on every keystroke without waiting for the full transpiler.</item>
 /// </list>
-/// The two accept the same source symbols, so an expression written by hand in the playground and
-/// one produced from LaTeX behave identically.
+///
+/// How the reader is built: every operator owns its own braces. <c>\mathrm{\sigma}</c> is read by
+/// first stepping over the wrapper's opening (<c>\mathrm{</c>), then reading the command, then
+/// stepping over the wrapper's closing brace when one is there. Nothing is inferred from the
+/// stream, so <c>\mathit{Student}</c> (a name), <c>\mathrm{\sigma}_{ … }</c> (a selection) and
+/// <c>\mathrm{\bowtie}_{ … }</c> (a theta join) cannot be confused with one another.
 /// </summary>
 public class LaTeXToRaConverter
 {
     private string _source = "";
     private int _position;
-    private int _styleDepth;
-
-    private bool _pendingStyle;
-    private bool _operatorWasStyled;
-    private bool _readCommand;
+    private int _wrapperDepth;
 
     /// <summary>Converts LaTeX into a relational algebra expression.</summary>
     public string Convert(string latex)
     {
         _source = Normalize(latex ?? "");
         _position = 0;
+        _wrapperDepth = 0;
+
+        if (_source.Length == 0)
+            return "";
 
         var expression = ParseExpression();
 
@@ -56,297 +60,39 @@ public class LaTeXToRaConverter
             || text.Contains("^{");
     }
 
-    // ── LaTeX → grammar ────────────────────────────────────────────────────────
-
-    private bool Peek(string token)
-    {
-        // \; and \, become spaces during normalization, so spacing inside an operator
-        // (\mathrm{ \sigma }) must not stop the match.
-        var i = _position;
-        var j = 0;
-
-        while (j < token.Length)
-        {
-            if (i >= _source.Length)
-                return false;
-
-            if (char.IsWhiteSpace(_source[i]) && !char.IsWhiteSpace(token[j]))
-            {
-                i++;
-                continue;
-            }
-
-            if (_source[i] != token[j])
-                return false;
-
-            i++;
-            j++;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Steps over a styling wrapper in front of an operator: <c>\mathrm{\sigma}</c> is written
-    /// as the operator <c>\sigma</c>. The position is only moved when a command follows the brace.
-    /// </summary>
-    private void SkipStyleWrapper()
-    {
-        SkipSpaces();
-
-        // A wrapper opened for the previous operator was closed by CloseStyleWrapper, but the
-        // command itself was read in place of the wrapper: "sigma}" is still in the stream.
-        if (_pendingStyle)
-            SkipReadCommand();
-
-        if (_readCommand)
-            CloseStyleWrapper();
-
-        // Nothing left to unwrap: the expression ends here.
-        if (_position >= _source.Length)
-            return;
-
-        // A styled operator (\mathrm{\sigma}) is read as "sigma": step to its command and let
-        // the caller consume it; the wrapper's brace is stepped over afterwards.
-        foreach (var wrapper in new[] { "\\mathrm{", "\\mathit{", "\\text{" })
-        {
-            if (!Peek(wrapper))
-                continue;
-
-            var probe = _position + wrapper.Length;
-            while (probe < _source.Length && char.IsWhiteSpace(_source[probe]))
-                probe++;
-
-            // Otherwise it wraps a name (\mathit{Student}): leave it for ReadName.
-            if (probe < _source.Length && _source[probe] == '\\')
-            {
-                _position = probe;
-                _pendingStyle = true;
-                _operatorWasStyled = true;
-            }
-
-            return;
-        }
-
-        // A leading operator is consumed by the caller, so styling is never a prerequisite.
-        if (Peek("\\"))
-            return;
-
-        // Parentheses are the argument of the operator in front of them.
-        if (Peek("("))
-            return;
-
-        // A closing brace ends the subscript of the operator in front of it: σ_{ … }.
-        if (Peek("}"))
-        {
-            _position++;
-            SkipSpaces();
-            return;
-        }
-
-        throw new FormatException($"Expected an operator at position {_position + 1}");
-    }
-
-    /// <summary>
-    /// The command a styled operator left behind: <c>\sigma</c> was read as "sigma" and its
-    /// wrapper's closing brace follows. Steps over "sigma}" when that is what sits here.
-    /// </summary>
-    private void SkipReadCommand()
-    {
-        var i = _position;
-        while (i < _source.Length && char.IsLetter(_source[i]))
-            i++;
-
-        if (i == _position || i >= _source.Length || _source[i] != '}')
-        {
-            // No brace behind the command: it was read from the wrapper itself, so the
-            // wrapper is closed like any other styled operator.
-            SkipSpaces();
-            _pendingStyle = false;
-            return;
-        }
-
-        // Step over "sigma}" and its subscript: what follows is the operator's argument.
-        _position = i + 1;
-        SkipSpaces();
-        if (Peek("_{"))
-        {
-            _position += 2;
-            SkipBalanced();
-            SkipSpaces();
-        }
-
-        _pendingStyle = false;
-        _readCommand = false;
-    }
-
-    /// <summary>
-    /// Steps over a brace group whose opening brace was just consumed, keeping nested braces
-    /// balanced. Leaves the position at the closing brace.
-    /// </summary>
-    private void SkipBalanced()
-    {
-        var depth = 1;
-        while (_position < _source.Length && depth > 0)
-        {
-            var c = _source[_position];
-            if (c == '{') depth++;
-            else if (c == '}') depth--;
-            if (depth == 0)
-                return;
-            _position++;
-        }
-    }
-
-    /// <summary>
-    /// Closes the brace of a styling wrapper that was opened before an operator's subscript:
-    /// <c>\mathrm{\sigma}_{ … }</c>. Does nothing when the operator was written without one.
-    /// </summary>
-    private void CloseStyleWrapper()
-    {
-        if (_styleDepth == 0)
-        {
-            // A wrapper read in place (\mathrm{\sigma}) is closed here as well.
-            if (!_readCommand)
-                return;
-
-            SkipSpaces();
-            if (!Peek("}"))
-                return;      // its subscript is still to come: closed on the next call
-
-            _position++;     // the brace itself
-            _readCommand = false;
-            SkipSpaces();
-            return;
-        }
-
-        _styleDepth--;
-        _pendingStyle = false;
-        _readCommand = false;
-        SkipSpaces();
-        Consume("}", "Expected '}' to close the styled operator");
-    }
+    // ── Expressions ───────────────────────────────────────────────────────────
 
     private string ParseExpression()
     {
-        SkipStyleWrapper();
+        SkipSpaces();
 
-        // A styled operator (\mathrm{\sigma}) is read as "sigma", so the wrapper's closing
-        // brace is stepped over once the operator itself has been consumed.
-        if (Peek("\\rho"))
+        if (TryOpenStyleWrapper())
         {
-            _position += 4;
+            var styled = ParseExpression();
+            _wrapperDepth--;
             ConsumeStyleBrace();
+            return styled;
+        }
+
+        if (TryConsume("\\rho"))
+        {
+            SkipOperatorWrapperBrace();
             return ParseRename();
         }
 
-        if (Peek("\\pi"))
+        if (TryConsume("\\pi"))
         {
-            _position += 3;
-            ConsumeStyleBrace();
+            SkipOperatorWrapperBrace();
             return ParseProjection();
         }
 
-        if (Peek("\\sigma"))
+        if (TryConsume("\\sigma"))
         {
-            _position += 6;
-            ConsumeStyleBrace();
+            SkipOperatorWrapperBrace();
             return ParseSelection();
         }
 
         return ParseBinary();
-    }
-
-    /// <summary>
-    /// Steps over the "}" that closes the wrapper of a styled operator, when one is here.
-    /// </summary>
-    private void ConsumeStyleBrace()
-    {
-        SkipSpaces();
-        if (!Peek("}"))
-            return;
-
-        _position++;
-        SkipSpaces();
-    }
-
-    private string ParseProjection()
-    {
-        SkipSpaces();
-        Consume("_{", "Expected '_{' with the projected attributes after \\pi");
-
-        var attributes = ParseAttributeList();
-        SkipSpaces();
-
-        // Also closes the wrapper of \mathrm{\pi}_{ … }.
-        if (Peek("}"))
-        {
-            _position++;
-            SkipSpaces();
-        }
-
-        var source = ParseArgument();
-        ConsumeStyleBrace();      // closes the wrapper of \mathrm{\pi} … when it was not closed above
-        return $"π [{attributes}] ({source})";
-    }
-
-    private string ParseSelection()
-    {
-        SkipSpaces();
-        Consume("_{", "Expected '_{' with the condition after \\sigma");
-
-        var condition = ParseCondition(conditionDepth: 0);
-        SkipSpaces();
-
-        // The brace that ends the subscript is also the one that closes a styling wrapper
-        // (\mathrm{\sigma}_{ … }), so nothing else is left to close.
-        if (Peek("}"))
-        {
-            _position++;
-            SkipSpaces();
-        }
-
-        var source = ParseArgument();
-        return $"σ [{condition}] ({source})";
-    }
-
-    private string ParseRename()
-    {
-        SkipSpaces();
-        Consume("_{", "Expected '_{' with the new name after \\rho");
-
-        var alias = ReadName();
-        SkipSpaces();
-
-        // Also closes the wrapper of \mathrm{\rho}_{ … }.
-        if (Peek("}"))
-        {
-            _position++;
-            SkipSpaces();
-        }
-
-        var source = ParseArgument();
-        return $"ρ {alias} ({source})";
-    }
-
-    /// <summary>Reads the argument of a unary operator: <c>\bigl( … \bigr)</c> or a bare relation.</summary>
-    private string ParseArgument()
-    {
-        SkipSpaces();
-
-        if (TryConsume("\\bigl") || TryConsume("\\left"))
-            return ParseGroup();
-
-        if (TryConsume("("))
-        {
-            var inner = ParseExpression();
-            SkipSpaces();
-            Consume(")", "Expected ')'");
-            return inner;
-        }
-
-        // Without parentheses the argument is a single relation (the grammar's rule).
-        return ParseAtom();
     }
 
     private string ParseBinary()
@@ -355,31 +101,24 @@ public class LaTeXToRaConverter
 
         while (true)
         {
-            // A styled operator sits in front of the right-hand term as \mathrm{\bowtie}:
-            // step to its command and consume the wrapper's brace once it is read.
             SkipSpaces();
-            SkipStyleWrapper();
+            if (_position >= _source.Length)
+                break;
+
             var (symbol, isTheta) = ReadBinaryOperator();
             if (symbol is null)
                 break;
-
-            // A styled binary operator (\mathrm{\cup}, \mathrm{\bowtie}) leaves its brace here.
-            if (!isTheta)
-                ConsumeStyleBrace();
 
             string? condition = null;
             if (isTheta)
             {
                 SkipSpaces();
-                condition = ParseCondition(conditionDepth: 0);
+                SkipOperatorWrapperBrace();   // the brace of \mathrm{\bowtie}_{ … }
+                Consume("_{", "Expected '_{' with the join condition");
+                condition = ParseCondition();
                 SkipSpaces();
-
-                // Closes the join condition's subscript, and the wrapper of \mathrm{\bowtie}_{ … }.
-                while (Peek("}"))
-                {
-                    _position++;
-                    SkipSpaces();
-                }
+                ConsumeCloseBrace("join condition");
+                ConsumeStyleBrace();      // the wrapper of \mathrm{\bowtie}_{ … }
             }
 
             var right = ParseTerm();
@@ -394,29 +133,37 @@ public class LaTeXToRaConverter
 
     private (string? Symbol, bool IsTheta) ReadBinaryOperator()
     {
-        // Nothing left to read is not an error: the expression simply ends here.
-        SkipSpaces();
-        if (_position >= _source.Length)
-            return (null, false);
+        // A styled binary operator: \mathrm{\cup}, \mathrm{\bowtie}, \mathrm{\ltimes}.
+        if (TryOpenStyleWrapper())
+        {
+            var (symbol, isTheta) = ReadBinaryOperator();
+
+            // The brace of \mathrm{\cup} is closed here, before the right-hand term; a join
+            // symbol keeps its brace until the subscript that follows it has been read.
+            if (!isTheta)
+                ConsumeStyleBrace();
+
+            return (symbol, isTheta);
+        }
 
         if (TryConsume("\\bowtie"))
         {
-            // \bowtie_{ … } is a theta join, plain \bowtie is a natural join,
-            // \bowtie\!\bowtie is the full outer join.
+            // \bowtie\!\bowtie is the full outer join, \bowtie_{ … } the theta join.
             if (TryConsume("\\!"))
             {
-                SkipSpaces();
                 Consume("\\bowtie", "Expected the second half of the full outer join symbol");
                 return ("⟗", false);
             }
 
-            // The subscript sits inside the wrapper (\mathrm{\bowtie}_{ … }).
             SkipSpaces();
             if (Peek("_{"))
-            {
-                Consume("_{", "Expected '_{' with the join condition");
                 return ("⋈θ", true);
-            }
+
+            // The brace of \mathrm{\bowtie} sits in front of the subscript: step over it so
+            // the caller sees the same shape as the unstyled symbol.
+            ConsumeStyleBrace();
+            if (Peek("_{"))
+                return ("⋈θ", true);
 
             return ("⋈", false);
         }
@@ -425,89 +172,136 @@ public class LaTeXToRaConverter
         if (TryConsume("\\rtimes")) return ("⟖", false);
         if (TryConsume("\\times")) return ("×", false);
         if (TryConsume("\\div")) return ("÷", false);
-        System.IO.File.AppendAllText("C:/Users/ABOUBACAR/.abacusai-bot/bot-home/kcodd-latex-smoke/dbg.txt", $"cup? at {_position} '{_source[Math.Min(_source.Length,_position)..Math.Min(_source.Length,_position+8)]}'\n");
         if (TryConsume("\\cup")) return ("∪", false);
         if (TryConsume("\\cap")) return ("∩", false);
         if (TryConsume("\\setminus")) return ("−", false);
+        if (TryConsume("\\wedge") || TryConsume("\\land") || TryConsume("\\and")) return ("∧", false);
+        if (TryConsume("\\vee") || TryConsume("\\lor") || TryConsume("\\or")) return ("∨", false);
 
         return (null, false);
     }
 
     private string ParseTerm()
     {
-        SkipStyleWrapper();
+        SkipSpaces();
 
-        // A styled operator is read as "pi" / "sigma" / "rho": step over its closing brace
-        // once the operator itself has been consumed.
-        if (Peek("\\pi"))
+        if (TryOpenStyleWrapper())
         {
-            _position += 3;
+            var styled = ParseExpression();
+            _wrapperDepth--;
             ConsumeStyleBrace();
-            return ParseProjection();
+            return styled;
         }
 
-        if (Peek("\\sigma"))
+        if (TryConsume("\\rho"))
         {
-            _position += 6;
-            ConsumeStyleBrace();
-            return ParseSelection();
-        }
-
-        if (Peek("\\rho"))
-        {
-            _position += 4;
             ConsumeStyleBrace();
             return ParseRename();
         }
 
+        if (TryConsume("\\pi"))
+        {
+            ConsumeStyleBrace();
+            return ParseProjection();
+        }
+
+        if (TryConsume("\\sigma"))
+        {
+            ConsumeStyleBrace();
+            return ParseSelection();
+        }
+
+        var atom = ParseAtom();
+        return atom;
+    }
+
+    private string ParseProjection()
+    {
+        SkipSpaces();
+        Consume("_{", "Expected '_{' with the projected attributes after \\pi");
+
+        var attributes = ParseAttributeList();
+        SkipSpaces();
+        ConsumeCloseBrace("projected attributes");
+        ConsumeStyleBrace();          // the wrapper of \mathrm{\pi}_{ … }
+
+        var source = ParseArgument();
+        return $"π [{attributes}] ({source})";
+    }
+
+    private string ParseSelection()
+    {
+        SkipSpaces();
+        Consume("_{", "Expected '_{' with the condition after \\sigma");
+
+        var condition = ParseCondition();
+        SkipSpaces();
+        ConsumeCloseBrace("condition");
+        ConsumeStyleBrace();          // the wrapper of \mathrm{\sigma}_{ … }
+
+        var source = ParseArgument();
+        return $"σ [{condition}] ({source})";
+    }
+
+    private string ParseRename()
+    {
+        SkipSpaces();
+        Consume("_{", "Expected '_{' with the new name after \\rho");
+
+        var alias = ReadName();
+        SkipSpaces();
+        ConsumeCloseBrace("new name");
+        ConsumeStyleBrace();          // the wrapper of \mathrm{\rho}_{ … }
+
+        var source = ParseArgument();
+        return $"ρ {alias} ({source})";
+    }
+
+    /// <summary>Reads the argument of a unary operator: <c>\bigl( … \bigr)</c> or a bare relation.</summary>
+    private string ParseArgument()
+    {
+        SkipSpaces();
+
+        if (Peek("\\bigl") || Peek("\\left") || Peek("("))
+            return ParseGroup();
+
+        // Without parentheses the argument is a single relation (the grammar's rule).
         return ParseAtom();
+    }
+
+    /// <summary>
+    /// Reads <c>( … )</c>, with <c>\bigl</c>/<c>\left</c> in front and <c>\bigr</c>/<c>\right</c>
+    /// behind when they are written.
+    /// </summary>
+    private string ParseGroup()
+    {
+        SkipSpaces();
+        // \bigl, \left and \big are markers: the parenthesis is what matters.
+        TryConsume("\\bigl");
+        TryConsume("\\left");
+        TryConsume("\\big");
+        SkipSpaces();
+        Consume("(", "Expected '('");
+
+        var inner = ParseExpression();
+
+        SkipSpaces();
+        TryConsume("\\bigr");
+        TryConsume("\\right");
+        TryConsume("\\Bigr");
+        SkipSpaces();
+        Consume(")", "Expected ')' to close the group");
+        return inner;
     }
 
     private string ParseAtom()
     {
         SkipSpaces();
 
-        // A styled atom: \mathit{Student} is a relation; \mathrm{\sigma} is an operator
-        // that lost its wrapper, so hand it back to the expression reader.
-        if (Peek("\\mathit{\\") || Peek("\\mathrm{\\") || Peek("\\text{\\"))
-        {
-            // Drop the wrapper and let the expression reader take the command.
-            _position += 8;    // "\\mathrm{" / "\\mathit{" / "\\text{"
-            _pendingStyle = true;
-            SkipSpaces();
-            Consume("\\", "Expected a command after the styling wrapper");
-            return ParseExpression();
-        }
-
-        if (TryConsume("\\mathit") || TryConsume("\\mathrm") || TryConsume("\\text"))
-            return ReadBraced();
-
-        // \bigl( … \bigr) / \left( … \right) wrap an expression, not a name.
-        if (Peek("\\bigl") || Peek("\\left"))
-        {
-            TryConsume("\\bigl");
-            TryConsume("\\left");
+        if (Peek("\\bigl") || Peek("\\left") || Peek("("))
             return ParseGroup();
-        }
 
         return ReadName();
-    }
-
-    /// <summary>
-    /// Reads <c>( … )</c> after a <c>\bigl</c> or <c>\left</c> that was just consumed, with the
-    /// matching <c>\bigr</c> / <c>\right</c> behind it.
-    /// </summary>
-    private string ParseGroup()
-    {
-        SkipSpaces();
-        Consume("(", "Expected '(' after \\bigl");
-        var inner = ParseExpression();
-        SkipSpaces();
-        if (!(TryConsume("\\bigr") || TryConsume("\\right")))
-            Consume(")", "Expected ')' to close the group");
-        SkipSpaces();
-        Consume(")", "Expected ')' to close the group");
-        return inner;
     }
 
     private string ParseAttributeList()
@@ -517,7 +311,8 @@ public class LaTeXToRaConverter
         while (true)
         {
             SkipSpaces();
-            if (TryConsume("}")) { _position--; break; }   // let the caller close the group
+            if (_position >= _source.Length || Peek("}"))
+                break;
 
             names.Add(ReadName());
 
@@ -533,9 +328,12 @@ public class LaTeXToRaConverter
         return string.Join(", ", names);
     }
 
-    private string ParseCondition(int conditionDepth)
+    /// <summary>
+    /// Reads a condition up to the brace that closes it, keeping the position on that brace.
+    /// </summary>
+    private string ParseCondition()
     {
-        var builder = new System.Text.StringBuilder();
+        var builder = new StringBuilder();
         var depth = 0;
 
         while (true)
@@ -544,15 +342,9 @@ public class LaTeXToRaConverter
             if (_position >= _source.Length)
                 break;
 
-            // "}" closes the join condition here (the caller steps over a second one when the
-            // condition sits in a styling wrapper).
             if (depth == 0 && _source[_position] == '}')
                 break;
 
-            // A "\\" that is not one of the commands above is a half-typed command.
-            if (_source[_position] == '\\' && _position + 1 < _source.Length &&
-                !char.IsLetter(_source[_position + 1]))
-                break;
             if (TryConsume("\\land") || TryConsume("\\wedge") || TryConsume("\\and"))
             {
                 builder.Append(" ∧ ");
@@ -577,17 +369,17 @@ public class LaTeXToRaConverter
             if (TryConsume("\\gt")) { builder.Append(" > "); continue; }
             if (TryConsume("\\lt")) { builder.Append(" < "); continue; }
 
-            if (TryConsume("\\mathit") || TryConsume("\\mathrm"))
+            if (Peek("\\mathit") || Peek("\\mathrm") || Peek("\\text"))
             {
                 // \mathit{Enrolled}.\mathit{student\_id}: keep the qualifier together.
-                builder.Append(ReadBraced());
+                builder.Append(ReadName());
 
                 while (TryConsume("."))
                 {
                     SkipSpaces();
 
-                    if (TryConsume("\\mathit") || TryConsume("\\mathrm") || TryConsume("\\text"))
-                        builder.Append('.').Append(ReadBraced());
+                    if (Peek("\\mathit") || Peek("\\mathrm") || Peek("\\text"))
+                        builder.Append('.').Append(ReadName());
                     else
                         builder.Append('.').Append(ReadName());
                 }
@@ -595,8 +387,10 @@ public class LaTeXToRaConverter
                 continue;
             }
 
-            if (TryConsume("\\texttt") || TryConsume("\\text"))
+            if (Peek("\\texttt"))
             {
+                // A string literal: the quotes are re-added so the grammar reads it as a string.
+                _position += "\\texttt".Length;
                 builder.Append('\'').Append(ReadBraced().Trim('\'', '"')).Append('\'');
                 continue;
             }
@@ -621,6 +415,7 @@ public class LaTeXToRaConverter
             if (c == ')') { depth = Math.Max(0, depth - 1); builder.Append(c); _position++; continue; }
 
             if (c == '=') { builder.Append(" = "); _position++; continue; }
+            if (c == ',') { builder.Append(", "); _position++; continue; }
             if (c == '<' || c == '>')
             {
                 _position++;
@@ -637,19 +432,28 @@ public class LaTeXToRaConverter
                    _source[_position] is not ('=' or '<' or '>' or '(' or ')' or '}' or '\\' or ',' or '~'))
                 _position++;
 
-            var token = _source[start.._position];
-            builder.Append(token).Append(' ');
+            builder.Append(_source[start.._position]).Append(' ');
         }
 
-        return builder.ToString().Trim();
+        return string.Join(' ', builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
+
+    // ── Names ─────────────────────────────────────────────────────────────────
 
     private string ReadName()
     {
         SkipSpaces();
 
-        if (TryConsume("\\mathit") || TryConsume("\\mathrm") || TryConsume("\\text") || TryConsume("\\texttt"))
+        // A styled name (\mathit{Student}): the command is stepped over, then its brace is read.
+        // \texttt comes first so that \text is not matched inside it.
+        foreach (var command in new[] { "\\mathit", "\\mathrm", "\\texttt", "\\text" })
+        {
+            if (!Peek(command))
+                continue;
+
+            _position += command.Length;
             return ReadBraced();
+        }
 
         var start = _position;
         while (_position < _source.Length &&
@@ -704,6 +508,124 @@ public class LaTeXToRaConverter
         return value.Replace("\\_", "_").Replace("\\textbackslash{}", "\\");
     }
 
+    // ── Styling wrappers ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Steps over the opening of a styling wrapper (<c>\mathrm{</c>, <c>\mathit{</c>,
+    /// <c>\text{</c>) when a command follows it, which means it styles an operator rather than
+    /// naming a relation: <c>\mathrm{\sigma}</c> is read as <c>\sigma</c>. Returns false, and
+    /// moves nothing, when no such wrapper is here.
+    /// </summary>
+    private bool TryOpenStyleWrapper()
+    {
+        SkipSpaces();
+
+        foreach (var wrapper in new[] { "\\mathrm{", "\\mathit{", "\\text{" })
+        {
+            if (!Peek(wrapper))
+                continue;
+
+            var probe = _position + wrapper.Length;
+            while (probe < _source.Length && char.IsWhiteSpace(_source[probe]))
+                probe++;
+
+            // It wraps a name (\mathit{Student}): that is not an operator's wrapper.
+            if (probe >= _source.Length || _source[probe] != '\\')
+                return false;
+
+            _position = probe;
+            _wrapperDepth++;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static readonly string[] BinaryCommands =
+    [
+        "\\bowtie", "\\ltimes", "\\rtimes", "\\times", "\\div",
+        "\\cup", "\\cap", "\\setminus", "\\wedge", "\\land", "\\and",
+        "\\vee", "\\lor", "\\or",
+    ];
+
+    /// <summary>True when <paramref name="token"/> starts at <paramref name="index"/>.</summary>
+    private bool PeekAt(int index, string token)
+    {
+        var saved = _position;
+        _position = index;
+        var found = Peek(token);
+        _position = saved;
+        return found;
+    }
+
+    /// <summary>True when a binary operator command starts at <paramref name="index"/>.</summary>
+    private bool StartsBinaryOperator(int index)
+    {
+        var saved = _position;
+        _position = index;
+
+        var found = false;
+        foreach (var command in BinaryCommands)
+        {
+            if (!Peek(command))
+                continue;
+
+            found = true;
+            break;
+        }
+
+        _position = saved;
+        return found;
+    }
+
+    /// <summary>
+    /// The brace of a styled operator sits between its command and its subscript
+    /// (<c>\mathrm{\sigma}_{ … }</c>): steps over it when it is here.
+    /// </summary>
+    private void SkipOperatorWrapperBrace()
+    {
+        SkipSpaces();
+        if (_position >= _source.Length || _source[_position] != '}')
+            return;
+
+        _position++;
+        SkipSpaces();
+    }
+
+    /// <summary>
+    /// Closes the subscript of an operator. Inside a styling wrapper the brace also closes the
+    /// wrapper, so the caller steps over it; here it is consumed and the wrapper is marked shut.
+    /// </summary>
+    private void ConsumeCloseBrace(string what)
+    {
+        SkipSpaces();
+        if (_position >= _source.Length || _source[_position] != '}')
+            throw new FormatException($"Expected '}}' to close the {what} (at position {_position + 1})");
+
+        _position++;
+        SkipSpaces();
+
+        // The brace just read was the wrapper's own: nothing is left for the caller to close.
+        if (_wrapperDepth > 0)
+            _wrapperDepth--;
+    }
+
+    /// <summary>Steps over the "}" that closes a styling wrapper, when one is here.</summary>
+    private void ConsumeStyleBrace()
+    {
+        // Inside a wrapper every brace belongs to it: only the caller that opened a wrapper
+        // may step over its closing brace.
+        if (_wrapperDepth > 0)
+            return;
+
+        SkipSpaces();
+        if (_position >= _source.Length || _source[_position] != '}')
+            return;
+
+        _position++;
+        SkipSpaces();
+    }
+
     // ── Lexical helpers ────────────────────────────────────────────────────────
 
     private void SkipSpaces()
@@ -712,12 +634,37 @@ public class LaTeXToRaConverter
             _position++;
     }
 
+    private bool Peek(string token)
+    {
+        // \; and \, become spaces during normalization, so spacing inside an operator
+        // (\mathrm{ \sigma }) must not stop the match.
+        var i = _position;
+        var j = 0;
+
+        while (j < token.Length)
+        {
+            if (i >= _source.Length)
+                return false;
+
+            if (char.IsWhiteSpace(_source[i]) && !char.IsWhiteSpace(token[j]))
+            {
+                i++;
+                continue;
+            }
+
+            if (_source[i] != token[j])
+                return false;
+
+            i++;
+            j++;
+        }
+
+        return true;
+    }
+
     private bool TryConsume(string token)
     {
-        if (_position + token.Length > _source.Length)
-            return false;
-
-        if (!_source.AsSpan(_position, token.Length).SequenceEqual(token))
+        if (!Peek(token))
             return false;
 
         _position += token.Length;
@@ -726,8 +673,12 @@ public class LaTeXToRaConverter
 
     private void Consume(string token, string message)
     {
-        if (!TryConsume(token))
-            throw new FormatException($"{message} (at position {_position + 1})");
+        SkipSpaces();
+        if (TryConsume(token))
+            return;
+
+        // A mismatch of one token is not worth the noise of a message: report what is here.
+        throw new FormatException($"{message} (at position {_position + 1})");
     }
 
     /// <summary>Removes comments and display delimiters that LaTeX users often paste in.</summary>

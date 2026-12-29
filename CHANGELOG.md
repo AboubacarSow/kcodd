@@ -29,9 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * Three output formats: bare expression (KaTeX / MathJax), `\[ … \]` display, and a standalone
   compilable LaTeX document
 * `TranspilerService.Run(input)` returning SQL, LaTeX and the AST together
-  (`TranspilationResult`), plus `RenderLaTeX(ast)` and `RenderLaTeX(string)`
+  (`TranspilationResult`), plus `RenderLaTeX(ast)`
 * Blazor playground: SQL / LaTeX tabs on every result, KaTeX rendering, raw LaTeX source and
   a copy button for whichever tab is active
+* Blazor playground: real-time input preview — the input is labelled grammar or LaTeX next to the
+  `expression` label and LaTeX is typeset through KaTeX as it is typed, entirely in the frontend
+  (no engine call)
 * CLI playground: every transpilation now prints its LaTeX form as well
 * 18 LaTeX tests covering each operator, literals, escaping, output formats and service integration
 
