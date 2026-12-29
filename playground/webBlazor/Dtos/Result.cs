@@ -10,6 +10,12 @@ public class Result
 
     public string Elapsed { get; set; }
 
+    /// <summary>LaTeX rendering of the expression. Absent in results stored before LaTeX support.</summary>
+    public string? LaTeX { get; set; }
+
+    /// <summary>Which output tab is shown for this result: "sql" or "latex".</summary>
+    public string View { get; set; } = "sql";
+
 
     public Result() { }
     public Result(string Ra,string Sql, bool IsError, DateTime At, string Elapsed,bool Copied=false)

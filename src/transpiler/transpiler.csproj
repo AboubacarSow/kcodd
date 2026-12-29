@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\sqlgenerator\sqlgenerator.csproj" />
     <ProjectReference Include="..\transformer\transformer.csproj" />
+    <ProjectReference Include="..\latex\latex.csproj" />
   </ItemGroup>
 
 </Project>

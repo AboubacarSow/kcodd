@@ -11,6 +11,9 @@ expression ::= projection
              | union
              | intersection
              | difference
+             | left-outer-join
+             | right-outer-join
+             | full-outer-join
              | relation
              | "(" expression ")"
 

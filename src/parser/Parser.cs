@@ -250,7 +250,7 @@ public class Parser
             else
             {
                 Eat(TokenType.AND);
-                left = new OrNode(left, ParseConjunction());
+                left = new AndNode(left, ParseConjunction());
             }
         }
 

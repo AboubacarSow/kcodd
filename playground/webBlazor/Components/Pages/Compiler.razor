@@ -22,7 +22,7 @@
             KCodd
         </a>
         <div class="nav-right">
-            <span class="nav-pill">Engine ready v1.0.0</span>
+            <span class="nav-pill">Engine ready v1.0.2</span>
             <button class="btn-theme" @onclick="ToggleTheme" title="Toggle theme">
                 @if (_isDark)
                 {
@@ -45,7 +45,7 @@
         </div>
     </nav>
 
-    <!-- ── Fixed editor zone ── -->
+  
     <div class="editor-fixed">
 
         <!-- Toolbar -->
@@ -138,7 +138,10 @@
 
         <!-- Input area -->
         <div class="input-area">
-            <label for="raInput" class="input-label">expression</label>
+            <div class="input-head">
+                <label for="raInput" class="input-label">expression</label>
+                <span class="input-syntax @_inputSyntax">@(_inputSyntax == "latex" ? "LaTeX" : "grammar")</span>
+            </div>
             <textarea id="raInput"
                       class="ra-input"
                       placeholder="σ [age > 18 ∧ gpa >= 3] (Student)"
@@ -163,6 +166,10 @@
                 </button>
                 <button class="btn-ghost" @onclick="async () => await Clear()">Clear</button>
                 <span class="input-hint">Ctrl + Enter to run</span>
+            </div>
+            <div class="input-preview @(string.IsNullOrWhiteSpace(_input) ? "is-empty" : "")">
+                <span class="input-label">preview</span>
+                <div class="latex-render latex-preview" id="@LatexPreviewId"></div>
             </div>
         </div>
     </div>
@@ -195,10 +202,32 @@
 
                     <div class="result-input-row">@r.Ra</div>
 
+                    @if (!r.IsError)
+                    {
+                        <div class="result-tabs">
+                            <button class="result-tab @(r.View == "sql" ? "active" : "")"
+                                    @onclick="@(() => SetView(r, "sql"))">
+                                SQL
+                            </button>
+                            <button class="result-tab @(r.View == "latex" ? "active" : "")"
+                                    @onclick="@(() => SetView(r, "latex"))"
+                                    disabled="@(r.LaTeX is null)">
+                                LaTeX
+                            </button>
+                        </div>
+                    }
+
                     <div class="result-body">
                         @if (r.IsError)
                         {
                             <div class="result-error">@r.Sql</div>
+                        }
+                        else if (r.View == "latex")
+                        {
+                            <div class="result-latex">
+                                <div class="latex-render" id="@LatexElementId(r)"></div>
+                                <pre class="latex-source">@r.LaTeX</pre>
+                            </div>
                         }
                         else
                         {
@@ -223,7 +252,7 @@
                         <div class="result-footer">
                             <button class="btn-copy @(r.Copied ? "copied" : "")"
                                     @onclick="() => Copy(r)">
-                                @(r.Copied ? "Copied" : "Copy SQL")
+                                @(r.Copied ? "Copied" : r.View == "latex" ? "Copy LaTeX" : "Copy SQL")
                             </button>
                         </div>
                     }
@@ -282,6 +311,11 @@
 
     List<Result> _results = [];
     List<string> _history = [];
+    readonly HashSet<string> _renderedLatex = [];
+
+    const string LatexPreviewId = "latexPreview";
+    string? _previewedInput;
+    string  _inputSyntax = "grammar";
 
     static readonly HashSet<string> _keywords = Tools.SetOfKeywords;
 
@@ -290,12 +324,10 @@
         => sql.Split(' ', StringSplitOptions.RemoveEmptyEntries)
               .Select(w => new SqlToken(w.TrimEnd(';'), _keywords.Contains(w.TrimEnd(';', ','))));
 
-    // ── Data ──────────────────────────────────────────────────────────────────
     readonly OpGroup[]  _opGroups = Tools.OpGroups;
     readonly string[]   _cmp      = ["=", "≠", "<", ">", "≤", "≥"];
     readonly Snippet[]  _snippets  = Tools.Snippets;
 
-    // ── Lifecycle ──────────────────────────────────────────────────────────────
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var saved = await JS.InvokeAsync<string>("getTheme");
@@ -304,11 +336,68 @@
             await LoadResults();
             await JS.InvokeVoidAsync("initialiseButton");
             StateHasChanged();
-              
-         }
+        }
+
+        // Results render their LaTeX through KaTeX once the DOM for them exists.
+        await RenderPendingLatex();
+
+        // The input preview follows the textarea as it is typed.
+        await RenderInputLatex();
     }
 
-    // ── Persistence ────────────────────────────────────────────────────────────
+    /// <summary>
+    /// Renders the current input into the preview element through the
+    /// <c>renderInputPreview</c> JS interop. The preview is frontend-only: the input
+    /// is shown as typed, so the engine is not involved. Runs after every render,
+    /// but only calls into JS when the input actually changed since the last preview.
+    /// </summary>
+    async Task RenderInputLatex()
+    {
+        if (string.IsNullOrWhiteSpace(_input))
+        {
+            _previewedInput = null;
+            return;
+        }
+
+        if (_input == _previewedInput)
+            return;
+
+        _previewedInput = _input;
+
+        var syntax = await JS.InvokeAsync<string>("renderInputPreview", LatexPreviewId, _input);
+        if (syntax != _inputSyntax)
+        {
+            _inputSyntax = syntax;
+            StateHasChanged();
+        }
+    }
+
+    async Task RenderPendingLatex()
+    {
+        foreach (var r in _results)
+        {
+            if (r.IsError || r.View != "latex" || string.IsNullOrEmpty(r.LaTeX))
+                continue;
+
+            var id = LatexElementId(r);
+            if (_renderedLatex.Contains(id))
+                continue;
+
+            await JS.InvokeVoidAsync("renderLatex", id, r.LaTeX, true);
+            _renderedLatex.Add(id);
+        }
+    }
+
+    static string LatexElementId(Result r) => $"latex-{r.At.Ticks}";
+
+    void SetView(Result r, string view)
+    {
+        r.View = view;
+        _renderedLatex.Remove(LatexElementId(r));
+        _ = SaveResults();
+    }
+
+   
     async Task LoadResults()
     {
         var json = await JS.InvokeAsync<string>("getResults", "query_results");
@@ -326,14 +415,12 @@
     async Task ClearResults()
         => await JS.InvokeVoidAsync("clearResults", "query_results");
 
-    // ── Theme ──────────────────────────────────────────────────────────────────
     async Task ToggleTheme()
     {
         _isDark = !_isDark;
         await JS.InvokeVoidAsync("setTheme", _isDark ? "dark" : "light");
     }
 
-    // ── Dropdown logic ─────────────────────────────────────────────────────────
     void ToggleGroup(int i)
     {
         _openSnippets = false;
@@ -366,6 +453,9 @@
     {
         _input = ""; _inputKey++;
         _results.Clear();
+        _renderedLatex.Clear();
+        _previewedInput = null;
+        _inputSyntax = "grammar";
         await ClearResults();
     }
 
@@ -384,9 +474,24 @@
         try
         {
             var sw = Stopwatch.StartNew();
-            string sql = Transpiler.Transpile(ra);
+            var transpilation = Transpiler.Run(ra);
             sw.Stop();
-            _results.Add(new Result(ra, sql, false, DateTime.Now, sw.ElapsedMilliseconds + " ms",false));
+
+            if (transpilation.IsError)
+            {
+                _results.Add(new Result(ra, transpilation.Error!, true, DateTime.Now)
+                {
+                    LaTeX = transpilation.LaTeX
+                });
+            }
+            else
+            {
+                _results.Add(new Result(ra, transpilation.Sql!, false, DateTime.Now,
+                    sw.ElapsedMilliseconds + " ms")
+                {
+                    LaTeX = transpilation.LaTeX
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -404,7 +509,8 @@
 
     async Task Copy(Result r)
     {
-        await JS.InvokeVoidAsync("navigator.clipboard.writeText", r.Sql);
+        var text = r.View == "latex" && r.LaTeX is not null ? r.LaTeX : r.Sql;
+        await JS.InvokeVoidAsync("copyText", text);
         r.Copied = true; StateHasChanged();
         await Task.Delay(1800);
         r.Copied = false; StateHasChanged();

@@ -61,6 +61,9 @@ coverage/
 # =========================
 publish/
 
+**/*.csproj.lscache
+
+
 # =========================
 # Environment files
 # =========================
@@ -73,3 +76,5 @@ publish/
 *.temp
 
 .editorconfig
+
+docs/RELEASE_v1.0.2.md
